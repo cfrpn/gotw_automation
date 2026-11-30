@@ -66,6 +66,8 @@ period_bounds AS (
 filtered_bets AS (
   SELECT
     b.user_id,
+    b.created_at,
+    b.action_id,
     CASE
       WHEN b.created_at >= pb.period_end - INTERVAL 6 HOURS
        AND b.created_at <  pb.period_end
@@ -89,12 +91,31 @@ verified_users AS (
       SELECT user_id FROM ruby_sweeps.gold.player_tiers_statuses
       WHERE current_tier = 'Sweeper' AND user_id IS NOT NULL
     )
+),
+scored AS (   -- players with at least 1 point (2026-11-30: 0-point players are not shown)
+  SELECT u.user_id, u.email, u.nickname, FLOOR(SUM(b.bet_amount) / 500) AS score
+  FROM verified_users u
+  INNER JOIN filtered_bets b USING (user_id)
+  GROUP BY u.user_id, u.email, u.nickname
+  HAVING FLOOR(SUM(b.bet_amount) / 500) >= 1
+),
+running AS (
+  SELECT b.user_id, b.created_at,
+    SUM(b.bet_amount) OVER (PARTITION BY b.user_id ORDER BY b.created_at, b.action_id
+      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_amount
+  FROM filtered_bets b
+  WHERE b.user_id IN (SELECT user_id FROM scored)
+),
+reached AS (   -- when each player first reached their final score (tie-break, 2026-11-30)
+  SELECT r.user_id, MIN(r.created_at) AS reached_at
+  FROM running r
+  INNER JOIN scored s USING (user_id)
+  WHERE r.running_amount >= s.score * 500
+  GROUP BY r.user_id
 )
 SELECT
-  ROW_NUMBER() OVER (ORDER BY FLOOR(SUM(b.bet_amount) / 500) DESC, u.user_id ASC) AS rn,
-  u.user_id, u.email, u.nickname,
-  FLOOR(SUM(b.bet_amount) / 500) AS score
-FROM verified_users u
-INNER JOIN filtered_bets b USING (user_id)
-GROUP BY u.user_id, u.email, u.nickname
-ORDER BY score DESC, u.user_id ASC
+  ROW_NUMBER() OVER (ORDER BY s.score DESC, r.reached_at ASC, s.user_id ASC) AS rn,
+  s.user_id, s.email, s.nickname, s.score
+FROM scored s
+INNER JOIN reached r USING (user_id)
+ORDER BY rn

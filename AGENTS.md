@@ -72,6 +72,15 @@ between. Past weeks are not re-ranked. The view reads the tier table with the
 view owner's rights, so the Railway service principal needs no extra grant, but
 if that table is ever dropped or renamed the live leaderboard will fail.
 
+**Who is shown and how ties are ordered (from 2026-11-30, same in all three places):**
+only players with at least 1 point (`score >= 1`, i.e. at least 5 Emeralds
+wagered with Final Six doubling; 0-point players were about a third of each
+board). Equal scores are ordered by who reached that score first: the time
+their running total, bet by bet in `created_at, action_id` order, first
+reached `score * 500`. `user_id` is only a last resort. The tie rule is
+deliberately not shown on the player-facing board (Nina). Checked against
+the week ending 2026-11-30: the top 15 were unchanged.
+
 **Re-grant after replacing the production view.** `CREATE OR REPLACE VIEW`
 drops grants made directly on the view. The live leaderboard (lems2.0 on
 Railway) queries it as the service principal **Ruby Loyalty Features**
